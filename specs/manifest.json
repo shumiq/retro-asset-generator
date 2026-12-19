@@ -1,0 +1,122 @@
+{
+  "version": 2,
+  "project": "2D RPG asset manifest",
+  "conventions": "specs/conventions.json",
+  "readme": "specs/README.md",
+  "asset_spec_pattern": "specs/assets/<category>/<name>.json",
+  "categories": [
+    {
+      "id": "world",
+      "title": "World - tiles, props, backgrounds, overlays",
+      "category": "visual-world",
+      "assets_dir": "specs/assets/world",
+      "pipeline": "retro-generator",
+      "output_dir": "public/assets/world",
+      "naming": "tile_* | prop_* | bg_* | overlay_*",
+      "default_grid": "16x16",
+      "asset_count": 50,
+      "notes": "Each tile/prop is its own asset spec file and its own PNG (animated sets are one spec file with multiple frames). Collision and terrain flags for every tile/prop live in public/data/tilesets.json (see specs/assets/data/tilesets.json). Assets with pipeline 'custom' cannot be made in the pixel-grid generator."
+    },
+    {
+      "id": "characters",
+      "title": "Characters - player, NPCs, enemies, portraits, emotes",
+      "category": "visual-characters",
+      "assets_dir": "specs/assets/characters",
+      "pipeline": "retro-generator",
+      "output_dir": "public/assets/characters",
+      "naming": "chr_* | npc_* | enemy_* | boss_* | portrait_* | emote_*",
+      "default_grid": "16x24",
+      "asset_count": 31,
+      "notes": "Humanoids are 16x24 logical pixels, anchored at the feet (bottom-center). Directional sets use 3 frames per direction (0 = neutral/idle, 1 = left step, 2 = right step) in direction order down, left, right, up. Every frame is a separate PNG named <base>_<dir>_<frame>."
+    },
+    {
+      "id": "items",
+      "title": "Items - inventory, equipment, quest item icons",
+      "category": "visual-items",
+      "assets_dir": "specs/assets/items",
+      "pipeline": "retro-generator",
+      "output_dir": "public/assets/items",
+      "naming": "item_*",
+      "default_grid": "16x16",
+      "asset_count": 28,
+      "notes": "Inventory, equipment and quest item icons (16x16). Item stats and effects live in public/data/items.json (see specs/assets/data/items.json)."
+    },
+    {
+      "id": "ui",
+      "title": "UI - panels, buttons, cursors, menus, skill/status icons, fonts, markers",
+      "category": "visual-ui",
+      "assets_dir": "specs/assets/ui",
+      "pipeline": "retro-generator",
+      "output_dir": "public/assets/ui",
+      "naming": "ui_* | icon_* | marker_* | font_*",
+      "default_grid": "16x16",
+      "asset_count": 30,
+      "notes": "Menu and dialogue widgets: panels are 48x32 (full box or 9-slice source; engine decides). Skill/status icons and world markers are 16x16. Fonts are flagged 'custom' (bitmap font generation or a licensed pixel font) and target public/assets/fonts. UI text itself is rendered by the engine from font glyphs, not a separate sprite."
+    },
+    {
+      "id": "hud",
+      "title": "HUD - health pips, resource bars and gameplay overlays",
+      "category": "visual-hud",
+      "assets_dir": "specs/assets/hud",
+      "pipeline": "retro-generator",
+      "output_dir": "public/assets/hud",
+      "naming": "hud_*",
+      "default_grid": "8x8",
+      "asset_count": 5,
+      "notes": "HUD widgets drawn during gameplay: HP pips (8x8) and MP/XP/stamina bars (16x8 frame + fill, stretched by the engine). The engine draws the bars; these assets provide the frame/fill pieces."
+    },
+    {
+      "id": "effects",
+      "title": "Effects - VFX, particles, transitions",
+      "category": "visual-effects",
+      "assets_dir": "specs/assets/effects",
+      "pipeline": "retro-generator",
+      "output_dir": "public/assets/fx",
+      "naming": "vfx_* | particle_* | transition_*",
+      "default_grid": "16x16",
+      "asset_count": 22,
+      "notes": "VFX frames are additive/blended in the engine; draw them on transparent '.' background with bright cores (W, c, Y). Each frame is its own PNG named <base>_<frame>. Particles are 8x8; transitions are listed as specs and usually implemented as engine shaders rather than sprites."
+    },
+    {
+      "id": "audio-sfx",
+      "title": "Audio - sound effects",
+      "category": "audio-sfx",
+      "assets_dir": "specs/assets/audio-sfx",
+      "pipeline": "retro-generator",
+      "output_dir": "public/assets/sfx",
+      "naming": "sfx_<subject>[_<variant>]",
+      "asset_count": 33,
+      "notes": "Assets with status 'spec' already have synth parameters in their own 'sfx' payload and are ready to generate. Assets with status 'planned' need parameters designed first (see retro-asset-spec SFX role presets)."
+    },
+    {
+      "id": "audio-bgm",
+      "title": "Audio - music and ambience",
+      "category": "audio-bgm",
+      "assets_dir": "specs/assets/audio-bgm",
+      "pipeline": "external",
+      "output_dir": "public/assets/bgm",
+      "naming": "bgm_<scene>[_<variant>] | amb_<environment>",
+      "asset_count": 16,
+      "notes": "NOT supported by generate_assets.mjs. Source CC0/licensed tracks or compose outside this pipeline (e.g. tracker/DAW), then drop OGG/MP3 files at each asset's 'target' path in public/assets/bgm/. Track list, loop points and mix volumes are registered in public/data/audio.json (see specs/assets/data/audio.json)."
+    },
+    {
+      "id": "data",
+      "title": "Data - maps, tables, dialogue, config",
+      "category": "data",
+      "assets_dir": "specs/assets/data",
+      "pipeline": "custom",
+      "output_dir": "public/data",
+      "naming": "snake_case asset name; 'target' holds the output path under public/data/",
+      "asset_count": 16,
+      "notes": "NOT generated by generate_assets.mjs. Hand-authored or exported from tools (e.g. Tiled for maps) and placed at each asset's 'target' path under public/data/. Every tile/prop/item/enemy name referenced here must match an asset name in the other category specs."
+    }
+  ],
+  "vertical_slice": [
+    "1. One tileset (grass, path, wall, water, tree) + one house",
+    "2. Player 4-dir walk + 2-3 NPCs",
+    "3. Core UI: dialogue box, menu window, font, HP bar",
+    "4. 8-10 item icons + cursor/button states",
+    "5. Core SFX set (step, confirm, cancel, pickup, hit, damage) + 1 field BGM",
+    "6. 1 enemy, 1 skill VFX, 1 chest, 1 door"
+  ]
+}

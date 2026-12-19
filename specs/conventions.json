@@ -1,0 +1,144 @@
+{
+  "version": 1,
+  "updated": "2026-12-19",
+  "project": "2D RPG",
+  "asset_spec_pattern": "specs/assets/<category>/<name>.json",
+  "asset_file": {
+    "one_asset_per_file": true,
+    "metadata_keys": ["name", "category", "priority", "status", "grid", "frames", "role", "pipeline", "notes"],
+    "payload_keys": ["output_dir", "sprites", "sfx"],
+    "non_generator_keys": ["pipeline", "target"],
+    "rule": "Generator-backed assets carry output_dir plus sprites[] (sprite assets) or sfx[] (audio-sfx assets) in their own file. Assets that are custom/external (pipeline override or category pipeline) carry 'target' instead and no payload."
+  },
+  "art_direction": "Top-down 16-bit pixel art. Sweetie 16 palette. Dark outline on every sprite. Readable silhouettes over busy tiles.",
+  "logical_tile_size": 16,
+  "generator": {
+    "script": ".agents/skills/retro-game-assets/scripts/generate_assets.mjs",
+    "command": "bun .agents/skills/retro-game-assets/scripts/generate_assets.mjs specs/assets/<category>/<name>.json",
+    "reads": ["output_dir", "sprites[]", "sfx[]"],
+    "ignores": "All other keys (name, category, priority, status, grid, frames, role, target, notes, ...) are ignored, so each asset file is both its checklist entry and its generator input.",
+    "default_scale": 4,
+    "scale_note": "PNG size = grid size x scale. Keep scale 4 for crisp previews; use scale 1 if the engine upscales nearest-neighbor at runtime.",
+    "sprite_rules": [
+      "Every grid row must have identical character length.",
+      "Every non-'.' character must exist in the sprite's palette.",
+      "Use 4-12 color keys per sprite (including '.' transparent and outline).",
+      "Keep identical dimensions and anchor points across all frames of an animation."
+    ],
+    "sfx_rules": {
+      "waves": ["square", "triangle", "saw", "sine", "noise"],
+      "duration_seconds": [0.02, 2.0],
+      "volume": [0.1, 0.6],
+      "frequency_hz": "positive; freq_end defaults to freq_start"
+    }
+  },
+  "palette": {
+    ".": "#00000000",
+    "K": "#1a1c2c",
+    "P": "#5d275d",
+    "R": "#b13e53",
+    "O": "#ef7d57",
+    "Y": "#ffcd75",
+    "L": "#a7f070",
+    "G": "#38b764",
+    "T": "#257179",
+    "B": "#3b5dc9",
+    "b": "#29366f",
+    "C": "#41a6f6",
+    "c": "#73eff7",
+    "W": "#f4f4f4",
+    "S": "#94b0c2",
+    "s": "#566c86",
+    "d": "#333c57"
+  },
+  "palette_roles": {
+    ".": "transparent",
+    "K": "outline / darkest",
+    "P": "purple - deep shadow, magic, poison",
+    "R": "red - HP, danger, roofs, enemy accents",
+    "O": "orange - warm accents, skin shadow, fire",
+    "Y": "yellow - gold, lit windows, fire highlight, skin light",
+    "L": "lime - foliage highlight",
+    "G": "green - grass, foliage, slime",
+    "T": "teal - deep water, shadowed foliage",
+    "B": "blue - water mid-tone, magic",
+    "b": "dark blue - deep water, night, dungeon",
+    "C": "light blue - water highlight, ice, sky",
+    "c": "cyan - magic glow, UI highlight",
+    "W": "white - bright highlight, text",
+    "S": "light gray - stone highlight, metal light",
+    "s": "gray - stone, metal mid",
+    "d": "dark gray - stone shadow, night overlay"
+  },
+  "grid": {
+    "tile": "16x16",
+    "prop_small": "16x16",
+    "prop_large": "32x32",
+    "character": "16x24",
+    "portrait": "32x32",
+    "emote": "16x16",
+    "item": "16x16",
+    "skill_icon": "16x16",
+    "ui_widget": "16x16",
+    "ui_cursor": "8x8",
+    "ui_panel": "48x32",
+    "hud_pip": "8x8",
+    "hud_bar": "16x8",
+    "vfx_small": "16x16",
+    "vfx_large": "32x32",
+    "particle": "8x8",
+    "overlay": "16x16"
+  },
+  "animation": {
+    "directions": ["down", "left", "right", "up"],
+    "walk_frames_per_direction": 3,
+    "walk_frame_roles": ["0 = neutral / idle", "1 = left step", "2 = right step"],
+    "anchor": "bottom-center (feet)",
+    "enemy_states": ["idle", "move", "attack", "hurt", "death"],
+    "frame_naming": "<base>_<dir>_<frame> for directional sets; <base>_<state>_<frame> or <base>_<frame> for enemies and effects"
+  },
+  "naming": {
+    "case": "lowercase snake_case, ASCII only",
+    "pattern": "<prefix>_<subject>[_<variant>][_<state>][_<dir>][_<frame>]",
+    "prefixes": {
+      "tile_": "terrain / floor / wall tiles",
+      "prop_": "static or animated map objects",
+      "bg_": "parallax / background layers",
+      "overlay_": "screen-space overlay tiles (rain, snow, fog, shadows)",
+      "chr_": "player / party character frames",
+      "npc_": "non-player character frames",
+      "enemy_": "enemies and bosses",
+      "boss_": "boss frames (large grid)",
+      "portrait_": "dialogue / menu portraits",
+      "emote_": "overworld emote bubbles",
+      "item_": "inventory, equipment, quest item icons (items category)",
+      "icon_": "skill / status icons (ui category)",
+      "ui_": "panels, buttons, cursors, menus (ui category)",
+      "hud_": "health pips, resource bars, gameplay HUD widgets (hud category)",
+      "font_": "bitmap fonts (ui category, custom pipeline)",
+      "marker_": "world-space prompts and quest markers",
+      "vfx_": "combat / magic effect frames",
+      "particle_": "particle sprites",
+      "transition_": "screen transitions",
+      "sfx_": "sound effects (WAV)",
+      "bgm_": "music tracks",
+      "amb_": "ambience loops"
+    }
+  },
+  "priorities": {
+    "mvp": "Needed for the first playable vertical slice.",
+    "core": "Needed for the full core loop (complete game).",
+    "polish": "Extra variety, late-game zones, juice."
+  },
+  "statuses": {
+    "planned": "Named and scoped only.",
+    "spec": "Parameters / grid / palette defined and ready to generate.",
+    "wip": "In progress or partially generated.",
+    "done": "Generated or imported, verified in engine."
+  },
+  "pipelines": {
+    "retro-generator": "Produce directly from this JSON via generate_assets.mjs (pixel-grid sprites and/or procedural SFX).",
+    "custom": "Needs a different generator, engine code, or hand export.",
+    "external": "Source from a CC0/licensed pack or compose outside this pipeline."
+  }
+}

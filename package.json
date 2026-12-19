@@ -1,0 +1,55 @@
+{
+  "name": "opencode-retro-asset",
+  "version": "0.2.0",
+  "description": "OpenCode plugin and skill set for generating retro pixel-art sprites (PNG) and chiptune-style sound effects (WAV) from JSON specs.",
+  "type": "module",
+  "bin": {
+    "retro-asset": "skills/retro-game-assets/scripts/generate_assets.mjs"
+  },
+  "exports": {
+    ".": "./dist/plugin.js"
+  },
+  "files": [
+    "dist",
+    "skills",
+    "specs",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "npm run build && node --test test/unit.test.mjs",
+    "prepare": "npm run build"
+  },
+  "keywords": [
+    "opencode",
+    "plugin",
+    "retro",
+    "pixel-art",
+    "sprite",
+    "game-assets",
+    "chiptune",
+    "sfx"
+  ],
+  "author": "shumiq",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/shumiq/retro-asset-generator.git"
+  },
+  "bugs": {
+    "url": "https://github.com/shumiq/retro-asset-generator/issues"
+  },
+  "homepage": "https://github.com/shumiq/retro-asset-generator#readme",
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "@opencode/plugin": "latest"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.7.0"
+  }
+}
