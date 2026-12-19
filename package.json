@@ -1,0 +1,55 @@
+{
+  "name": "retro-asset-mcp",
+  "version": "0.1.1",
+  "description": "MCP server for generating PNG sprites (palette grids or full RGB pixels) and synthesized WAV sound effects from JSON specs, with bundled guides served via get_guide/help.",
+  "type": "module",
+  "bin": {
+    "retro-asset-mcp": "dist/mcp.js"
+  },
+  "exports": {
+    ".": "./dist/mcp.js"
+  },
+  "files": [
+    "dist",
+    "skills",
+    "specs",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node scripts/sync-skill-runtime.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "npm run build && node --test test/unit.test.mjs",
+    "prepare": "npm run build"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "retro",
+    "pixel-art",
+    "sprite",
+    "game-assets",
+    "chiptune",
+    "sfx"
+  ],
+  "author": "shumiq",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/shumiq/retro-asset-generator.git"
+  },
+  "bugs": {
+    "url": "https://github.com/shumiq/retro-asset-generator/issues"
+  },
+  "homepage": "https://github.com/shumiq/retro-asset-generator#readme",
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.7.0"
+  }
+}
