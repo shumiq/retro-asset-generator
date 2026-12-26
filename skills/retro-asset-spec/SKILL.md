@@ -1,13 +1,16 @@
 ---
 name: retro-asset-spec
-description: Designs cohesive JSON asset spec files (palette keys, pixel grids, animation frame sets, and retro SFX synth parameters) for the retro asset generator. Use when planning or specifying a 2D game asset (tile, prop, character, enemy, icon, UI, VFX, sound effect) before running scripts/generate_assets.mjs or the generate_asset tool. One asset = one file at specs/assets/<category>/<name>.json following specs/conventions.json.
+description: Designs cohesive JSON asset spec files (palette keys, pixel grids, animation frame sets, and retro SFX synth parameters) for the retro asset generator. Use when planning or specifying a 2D game asset (tile, prop, character, enemy, icon, UI, VFX, sound effect) before running scripts/generate_assets.mjs, scripts/retro_asset.mjs, or the generate_asset tool. One asset = one file at specs/assets/<category>/<name>.json following specs/conventions.json.
 ---
 
 # Retro Asset Spec Designer
 
 Turn a requested asset into a clean, deterministic JSON spec file for the
 retro asset generator (`scripts/generate_assets.mjs`, run with Node, zero
-external dependencies). **One asset = one file.**
+external dependencies). **One asset = one file.** If the asset already exists as
+a PNG, convert it first with `image_to_spec` (see `skills/image-to-spec/SKILL.md`
+or `scripts/retro_asset.mjs image_to_spec` in `retro-game-assets`) and then
+refine the resulting spec.
 
 ## Where specs live
 
@@ -134,7 +137,8 @@ other keys, so an asset file can be passed straight to the generator.
      `0.1-0.6`.
    - A file with no payload must be `custom`/`external` and have `target`.
    - With the `retro-asset` OpenCode plugin installed, run `validate_asset`
-     on the spec object before generating.
+     on the spec object before generating; without the plugin run
+     `node ../retro-game-assets/scripts/retro_asset.mjs validate_asset`.
 
 ## Preset palettes
 

@@ -1,6 +1,6 @@
 {
   "name": "opencode-retro-asset",
-  "version": "0.2.0",
+  "version": "0.4.0",
   "description": "OpenCode plugin and skill set for generating retro pixel-art sprites (PNG) and chiptune-style sound effects (WAV) from JSON specs.",
   "type": "module",
   "bin": {
@@ -17,7 +17,7 @@
     "LICENSE"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && node scripts/sync-skill-runtime.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "npm run build && node --test test/unit.test.mjs",
     "prepare": "npm run build"

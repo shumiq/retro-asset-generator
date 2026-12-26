@@ -8,11 +8,11 @@ Create game assets — **images and audio** — purely with an LLM. There is no 
 
 Three parts, one repo:
 
-- **Plugin** (`src/plugin.ts`) — registers five OpenCode tools: `generate_sprite`, `generate_sfx`, `generate_asset`, `validate_asset`, `list_conventions`.
-- **Skills** (`skills/`) — `create-game-asset`, `retro-asset-spec`, `retro-game-assets`: end-to-end workflow, spec design, and generator docs.
-- **Sidecar script** (`skills/retro-game-assets/scripts/generate_assets.mjs`) — zero-dependency Node CLI baked into the `retro-game-assets` skill, so `npx skills add` installs it with the skill. It generates from a spec file or stdin.
+- **Plugin** (`src/plugin.ts`) — registers six OpenCode tools: `generate_sprite`, `generate_sfx`, `generate_asset`, `validate_asset`, `list_conventions`, `image_to_spec`, and auto-registers the four bundled skills (`ctx.skill.transform`, skipping any skill already discovered).
+- **Skills** (`skills/`) — `create-game-asset`, `retro-asset-spec`, `retro-game-assets`, `image-to-spec`: end-to-end workflow, spec design, generator docs, and PNG-to-spec conversion.
+- **Sidecar scripts** (`skills/retro-game-assets/scripts/retro_asset.mjs`, `generate_assets.mjs`, `skills/image-to-spec/scripts/image_to_spec.mjs`) — zero-dependency Node CLIs baked into their skills, so `npx skills add` installs them with the skills. `retro_asset.mjs` exposes **all six plugin tool operations** with the same JSON input/output shapes; `generate_assets.mjs` and `image_to_spec.mjs` are convenience shortcuts for whole-spec generation and PNG conversion.
 
-The plugin and sidecar share the same generation library (`src/lib/`). Output is byte-identical to the source `generate_assets.mjs` (verified on 31 sample files).
+Both install paths give the same features: plugin installs get the tools **and** the skills; skill installs get the skills **and** the same six operations through the bundled CLI. The plugin and skill runtime share the same compiled library (`src/lib/` copied into `skills/retro-game-assets/scripts/lib/` by `npm run build`). Output is byte-identical to the source `generate_assets.mjs` (verified on 31 sample files).
 
 ## Install
 
@@ -26,7 +26,7 @@ Published on npm as `opencode-retro-asset`. Add it to your global OpenCode confi
 }
 ```
 
-OpenCode fetches the package itself; restart or reload OpenCode and the five tools appear. For local development, the repo's `.opencode/plugins/retro-asset.ts` auto-loads the plugin from `dist/plugin.js` (run `npm install` first so `prepare` builds it).
+OpenCode fetches the package itself; restart or reload OpenCode and the six tools plus the four bundled skills appear (skills already discovered from `skills/` are skipped, not duplicated). For local development, the repo's `.opencode/plugins/retro-asset.ts` auto-loads the plugin from `dist/plugin.js` (run `npm install` first so `prepare` builds it).
 
 ### As skills
 
@@ -34,14 +34,20 @@ OpenCode fetches the package itself; restart or reload OpenCode and the five too
 npx skills add shumiq/retro-asset-generator
 ```
 
-Installs `create-game-asset`, `retro-asset-spec`, and `retro-game-assets` into `.agents/skills/`, where OpenCode discovers them automatically. (Or `SKILL_BASE_URL=https://github.com/shumiq/retro-asset-generator/tree/main npx skill skills/<name>` for the singular `skill` CLI.)
+Installs `create-game-asset`, `retro-asset-spec`, `retro-game-assets`, and `image-to-spec` into `.agents/skills/`, where OpenCode discovers them automatically. The `retro-game-assets` skill ships `scripts/retro_asset.mjs` (all six plugin tool operations as subcommands) and `scripts/generate_assets.mjs`, so skill-only installs have the same feature set as the plugin. (Or `SKILL_BASE_URL=https://github.com/shumiq/retro-asset-generator/tree/main npx skill skills/<name>` for the singular `skill` CLI.)
 
-### Sidecar script only
+### Sidecar scripts only
+
+Every plugin tool has a CLI equivalent: `node skills/retro-game-assets/scripts/retro_asset.mjs <tool_name> [input.json]` takes the same input object as the plugin tool (from an inline JSON argument, a file, or stdin; relative paths resolve against the current working directory) and prints the same result JSON.
 
 ```sh
 npx -y opencode-retro-asset specs/assets/items/item_coin.json
 node skills/retro-game-assets/scripts/generate_assets.mjs specs/assets/<category>/<name>.json
 node skills/retro-game-assets/scripts/generate_assets.mjs < spec.json
+node skills/image-to-spec/scripts/image_to_spec.mjs tile_027.png --out specs/assets/world/tile_027.json
+node skills/retro-game-assets/scripts/retro_asset.mjs list_conventions
+node skills/retro-game-assets/scripts/retro_asset.mjs validate_asset tool-input.json
+node skills/retro-game-assets/scripts/retro_asset.mjs generate_asset tool-input.json
 ```
 
 ## Tools
@@ -53,12 +59,15 @@ node skills/retro-game-assets/scripts/generate_assets.mjs < spec.json
 | `generate_asset` | Generate a whole asset spec in one call: `spec.sprites[]` → one PNG per frame, `spec.sfx[]` → one WAV per entry, written flat into `outputDir` → `spec.output_dir` → `assets`. Spec keys match asset spec files (`output_dir`, `sprites[]`, `sfx[]`; metadata keys accepted and ignored). All entries are validated before any file is written. |
 | `validate_asset` | Validate a spec object against the conventions without writing files: metadata, category/pipeline, `output_dir`, sprite grid/palette/frame-name/dimension rules, SFX ranges, payload presence for `status: "spec"`/`"done"`, and custom/external `target` rules. Returns `{ valid, summary, errors, warnings }`. |
 | `list_conventions` | Reference tables: Sweetie 16 palette keys/hex/roles, preset alternative palettes, grid sizes, naming prefixes, animation layout, categories (pipeline, assets dir, output dir, naming, default grid), priorities/statuses/pipelines, sprite rules, SFX rules and SFX role presets, and the asset spec file format. |
+| `image_to_spec` | Convert an existing PNG image into a complete asset spec object (the inverse of `generate_sprite`): decodes the PNG (non-interlaced, 8-bit or 1/2/4-bit grayscale/indexed), detects uniform block scale, maps colors to a 4-12 key palette, and returns `{ name, category, priority, status, grid, output_dir, sprites: [{ name, scale, palette, grid }] }` ready to edit, validate and generate. `palette: "extract"` (default) keeps up to 12 exact colors; `"project"` snaps to Sweetie 16. Default grid is the image size divided by the detected scale; pass `grid: "WxH"` to resample by majority color. Writes nothing. Also available as the zero-dependency sidecar script `skills/image-to-spec/scripts/image_to_spec.mjs`. |
 
-Relative `outputDir` values resolve against the plugin's location directory; the sidecar script resolves against the current working directory.
+Relative `outputDir` values resolve against the plugin's location directory; the sidecar scripts resolve against the current working directory.
+
+**CLI parity:** `node skills/retro-game-assets/scripts/retro_asset.mjs <tool_name> [input.json]` runs any of the six tools above from shell (skill-only installs) using the exact same input object and returning the exact same JSON result. Input is the tool's input object (for example `{"spec": {...}}` for `validate_asset` / `generate_asset`, `{imagePath, ...}` for `image_to_spec`), read from an inline JSON argument, a file path, or stdin. It runs on the compiled runtime copied into `skills/retro-game-assets/scripts/lib/` by `npm run build`.
 
 ## Output & determinism
 
-- **Sprites:** 8-bit RGBA PNG (zlib deflate level 9, filter 0, own CRC32 so Node >= 18 works). Default `scale` is **4** (PNG size = grid × scale) in the plugin/lib; the sidecar script defaults to `1` when `scale` is omitted from a sprite entry.
+- **Sprites:** 8-bit RGBA PNG (zlib deflate level 9, filter 0, own CRC32 so Node >= 18 works). Default `scale` is **4** (PNG size = grid × scale) in the plugin/lib and in the bundled sidecar runtime.
 - **SFX:** 22050 Hz mono 16-bit PCM WAV: linear frequency sweep, ~5 ms linear attack, linear decay to zero, deterministic noise seed 42.
 - Same input spec produces **byte-identical** PNG/WAV output. Files are written flat into the output directory; existing files with the same name are overwritten.
 - Names must be lowercase snake_case ASCII and become file names (`<name>.png` / `<name>.wav`); names like `../evil` are rejected.
@@ -92,7 +101,8 @@ Bump `version` in `package.json` before publishing a new release.
 ## Notes & attribution
 
 - Sprite PNG encoder and SFX synthesizer are direct ports of a companion retro asset pipeline's `generate_assets.mjs`; conventions/categories come from the source `specs/conventions.json` and `specs/manifest.json`, and the skills condense its `create-game-asset`, `retro-asset-spec` and `retro-game-assets` skills.
-- Compared to the original script, the plugin/lib validate names/palette rules/SFX ranges before writing (the script silently renders missing palette chars as transparent and does not range-check SFX params), and the plugin/lib default `scale` is 4 per the pipeline convention.
+- Compared to the original script, the plugin/lib and bundled sidecar runtime validate names/palette rules/SFX ranges before writing, and default `scale` is 4 per the pipeline convention.
+- `skills/retro-game-assets/scripts/lib/` is a compiled copy of `dist/lib/` generated by `scripts/sync-skill-runtime.mjs` during `npm run build`; don't edit it by hand (unit test verifies it matches `dist/lib`). `skills/image-to-spec/scripts/image_to_spec.mjs` is a standalone port of `src/lib/image.ts` (unit test checks parity with the plugin tool).
 - Node >= 18, ESM TypeScript (strict, NodeNext). Dependencies: `@opencode/plugin` (plugin SDK).
 
 ## License

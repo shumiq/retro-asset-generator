@@ -1,6 +1,10 @@
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { Plugin } from "@opencode/plugin";
 import { conventionsReference } from "./lib/constants.js";
 import { generateAsset, generateSfx, generateSprite } from "./lib/generator.js";
+import { imageToAssetSpec } from "./lib/image.js";
+import { loadBundledSkills } from "./lib/skills.js";
 import { validateAssetSpec } from "./lib/validate.js";
 
 const json = (value: unknown) => ({ content: JSON.stringify(value) });
@@ -8,13 +12,27 @@ const json = (value: unknown) => ({ content: JSON.stringify(value) });
 /**
  * OpenCode server plugin: registers the retro asset tools
  * (generate_sprite, generate_sfx, generate_asset, validate_asset,
- * list_conventions). Generation runs in-process against the same lib used
+ * list_conventions, image_to_spec). Generation runs in-process against the same lib used
  * by the sidecar script (scripts/generate_assets.mjs).
  */
 export default Plugin.define({
   id: "retro-asset",
   async setup(ctx) {
     const base = ctx.location.directory;
+
+    // Same skills as `npx skills add`, for plugin-only installs.
+    const skillsDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../skills");
+    const bundledSkills = loadBundledSkills(skillsDir);
+    if (bundledSkills.length > 0) {
+      await ctx.skill.transform((editor) => {
+        const existingIds = new Set<string>(editor.list().map((skill) => skill.id as string));
+        const existingNames = new Set<string>(editor.list().map((skill) => skill.name as string));
+        for (const skill of bundledSkills) {
+          if (existingIds.has(skill.id) || existingNames.has(skill.name)) continue;
+          editor.add(skill as Parameters<typeof editor.add>[0]);
+        }
+      });
+    }
 
     await ctx.tool.transform((editor) => {
       editor.add({
@@ -138,6 +156,39 @@ export default Plugin.define({
           additionalProperties: false,
         },
         execute: async () => json(conventionsReference()),
+      });
+
+      editor.add({
+        name: "image_to_spec",
+        description:
+          "Convert an existing PNG image into a retro asset spec object (inverse of generate_sprite): decodes the PNG, detects uniform pixel-block scale, maps colors to a 4-12 key palette, and returns a spec file object (metadata + output_dir + sprites[0]) that can be edited and passed to validate_asset / generate_asset. " +
+          "Default palette mode 'extract' preserves up to 12 exact source colors; 'project' snaps to the Sweetie 16 palette. Default grid is the image size divided by the detected scale; pass grid \"WxH\" to resample by majority color. " +
+          "Name defaults to the image file base name; category defaults from the name prefix (tile_/prop_/item_/chr_/icon_/hud_/vfx_/...). Source PNG must be non-interlaced, 8-bit (or 1/2/4-bit grayscale/indexed).",
+        input: {
+          type: "object",
+          properties: {
+            imagePath: { type: "string", description: "Path to source PNG. Relative paths resolve against the plugin's location directory." },
+            name: { type: "string", description: 'Asset/sprite name (lowercase snake_case); defaults to the image file base name, e.g. "tile_027".' },
+            category: { type: "string", enum: ["world", "characters", "items", "ui", "hud", "effects"], description: "Asset category; inferred from the name prefix when omitted (e.g. tile_ -> world, item_ -> items)." },
+            grid: { type: "string", description: 'Target logical grid "WxH" (e.g. "16x16"). Defaults to the image size divided by the detected uniform scale (or scale option).' },
+            scale: { type: "integer", minimum: 1, maximum: 32, description: "Output upscale factor; defaults to the detected uniform block scale (or a uniform grid ratio), so the regenerated PNG matches the source dimensions." },
+            palette: { type: "string", enum: ["extract", "project"], description: '"extract" (default) keeps up to 12 exact colors; "project" snaps to the Sweetie 16 palette.' },
+          },
+          required: ["imagePath"],
+          additionalProperties: false,
+        },
+        execute: async (input: any) =>
+          json(
+            imageToAssetSpec({
+              imagePath: input.imagePath,
+              name: input.name,
+              category: input.category,
+              grid: input.grid,
+              scale: input.scale,
+              palette: input.palette,
+              baseDir: base,
+            }),
+          ),
       });
     });
   },

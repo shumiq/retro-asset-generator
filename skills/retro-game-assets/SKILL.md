@@ -1,21 +1,48 @@
 ---
 name: retro-game-assets
-description: Generates free pixel art sprites, tiles, icons, animation frames, and retro sound effects as PNG and WAV files from a JSON asset spec using Node built-ins. Use after retro-asset-spec when creating 2D game sprites, icons, tilesets, animations, or 8-bit/16-bit SFX without external AI APIs. Prefer the retro-asset OpenCode plugin tools (generate_asset / generate_sprite / generate_sfx) when installed; otherwise run the sidecar script scripts/generate_assets.mjs with Node.
+description: Generates free pixel art sprites, tiles, icons, animation frames, and retro sound effects as PNG and WAV files from a JSON asset spec using Node built-ins. Use after retro-asset-spec when creating 2D game sprites, icons, tilesets, animations, or 8-bit/16-bit SFX without external AI APIs. Works with the retro-asset OpenCode plugin tools (generate_asset / generate_sprite / generate_sfx) or the equivalent bundled CLI scripts/retro_asset.mjs / scripts/generate_assets.mjs with Node.
 ---
 
 # Retro Game Assets (Node)
 
 Generate crisp pixel-art `.png` files and retro `.wav` sound effects locally from
-an asset spec JSON using the script baked into this skill
-(`scripts/generate_assets.mjs`, relative to this skill's base directory; zero
-external dependencies, Node built-ins only).
+an asset spec JSON using the scripts baked into this skill (zero external
+dependencies, Node built-ins only; same compiled runtime as the plugin):
 
-Script path: `scripts/generate_assets.mjs` (inside this skill directory).
+- `scripts/retro_asset.mjs` — all six plugin tool operations as CLI
+  subcommands (same JSON input/output as the plugin tools).
+- `scripts/generate_assets.mjs` — shortcut that generates a whole asset spec
+  file or stdin payload (equivalent to `generate_asset`).
+
+Both work whether installed via the `retro-asset` OpenCode plugin (which also
+registers these skills) or via `npx skills add`.
+
+## Plugin tools and CLI parity
+
+Every plugin tool has an identical CLI subcommand:
+
+```bash
+node <skill-base>/scripts/retro_asset.mjs <tool_name> [input.json]
+```
+
+Commands: `generate_sprite`, `generate_sfx`, `generate_asset`,
+`validate_asset`, `list_conventions`, `image_to_spec`. The input is the same
+JSON object the plugin tool accepts, read from an inline JSON argument, a JSON
+file path, or stdin; stdout is the same JSON result. Relative paths (`imagePath`,
+`outputDir`, `spec.output_dir`, `--out`) resolve against the current working
+directory for the CLI (against the plugin's location directory for the plugin).
+The CLI runs the same validation (names, 4-12 palette keys, equal row widths,
+grid chars in palette, SFX ranges) before writing anything.
+
+Example: `node <skill-base>/scripts/retro_asset.mjs validate_asset tool-input.json`
+with `tool-input.json` containing `{"spec": <asset spec object>}`.
 
 ## Workflow
 
-1. **Have one spec file per asset** (designed with `retro-asset-spec`). In this
-   repo that is `specs/assets/<category>/<name>.json`; its top-level generator
+1. **Have one spec file per asset** (designed with `retro-asset-spec`, or
+   converted from an existing PNG with `image_to_spec` — see
+   `skills/image-to-spec/SKILL.md`). In this repo that is
+   `specs/assets/<category>/<name>.json`; its top-level generator
    keys are:
 
    ```json
@@ -45,10 +72,13 @@ Script path: `scripts/generate_assets.mjs` (inside this skill directory).
    node <skill-base>/scripts/generate_assets.mjs < spec.json
    ```
 
-   Or use the `retro-asset` OpenCode plugin tools instead: `generate_asset`
-   with the same spec object (or `generate_sprite` / `generate_sfx` for a
-   single entry). Relative `output_dir` values resolve against the plugin's
-   location directory.
+   Or use the `retro-asset` OpenCode plugin tools instead (`generate_asset`
+   with the same spec object, or `generate_sprite` / `generate_sfx` for a
+   single entry), or the equivalent CLI:
+   `node <skill-base>/scripts/retro_asset.mjs generate_asset <tool-input.json>`
+   with `{"spec": <asset spec object>}`. Relative `output_dir` values resolve
+   against the plugin's location directory (or the current working directory
+   for the CLI).
 
 3. **Outputs:** one file per payload entry, written flat into `output_dir`
    (created if missing; defaults to `assets` when `output_dir` is absent):
@@ -91,9 +121,9 @@ Script path: `scripts/generate_assets.mjs` (inside this skill directory).
 
 - `name` (required): output file base name, no extension. Use the project's
   snake_case prefix conventions (`item_`, `tile_`, `chr_`, `sfx_`, ...).
-- `scale` (optional, default `4` in the plugin/lib; the sidecar script defaults
-  to `1` when `scale` is omitted): integer nearest-neighbor upscale factor;
-  PNG is `grid width * scale` x `grid height * scale`.
+- `scale` (optional, default `4` in the plugin/lib and bundled CLI): integer
+  nearest-neighbor upscale factor; PNG is `grid width * scale` x
+  `grid height * scale`.
 - `palette` (required): map of single-character keys to `#RRGGBB` or
   `#RRGGBBAA` colors. `"."` is normally `#00000000` (transparent). Characters
   not present in `palette` render transparent.

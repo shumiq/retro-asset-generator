@@ -1,6 +1,6 @@
 ---
 name: create-game-asset
-description: "End-to-end workflow for creating one or more 2D RPG game assets (sprites, tiles, props, icons, UI, VFX, sound effects). Use when asked to create/add/make any game asset (e.g. \"I want a new ...\"): plan its category, create one new JSON spec file per asset under specs/assets/{category}/ with retro-asset-spec, then generate the actual PNG/WAV into public/assets/{category}/ with the retro-asset OpenCode plugin tools (generate_asset) or the sidecar script scripts/generate_assets.mjs."
+description: "End-to-end workflow for creating one or more 2D RPG game assets (sprites, tiles, props, icons, UI, VFX, sound effects). Use when asked to create/add/make any game asset (e.g. \"I want a new ...\"): plan its category, create one new JSON spec file per asset under specs/assets/{category}/ with retro-asset-spec, then generate the actual PNG/WAV into public/assets/{category}/ with the retro-asset OpenCode plugin tools (generate_asset) or the equivalent CLI scripts/retro_asset.mjs / scripts/generate_assets.mjs."
 ---
 
 # Create Game Asset
@@ -10,12 +10,13 @@ When the user asks for a new asset ("I want a ..."), this skill:
 1. plans what will be created and in which category,
 2. creates **one new JSON spec file per asset** at `specs/assets/{category}/<name>.json`,
 3. generates the actual asset into `public/assets/{category}/...` (plugin tools
-   or `node scripts/generate_assets.mjs`),
+   or `node ../retro-game-assets/scripts/generate_assets.mjs`),
 4. verifies the files and marks that asset's spec `done`.
 
 Shared rules: `specs/conventions.json`. Category registry: `specs/manifest.json`
-(`categories[]`). Helper skills in `skills/`: `retro-asset-spec` (spec design)
-and `retro-game-assets` (generator).
+(`categories[]`). Helper skills in `skills/`: `retro-asset-spec` (spec design),
+`retro-game-assets` (generator) and `image-to-spec` (convert an existing PNG
+into an editable spec).
 
 ## Workflow
 
@@ -78,6 +79,13 @@ Follow `skills/retro-asset-spec/SKILL.md` (load it with the skill tool if
 available); `specs/conventions.json` is the source of truth for palette, grids,
 naming, scale, and animation layout.
 
+Already have a PNG (pixel-art tile, sprite, icon, prop) instead of hand-drawing
+a grid? Convert it first with the `image_to_spec` plugin tool (see
+`skills/image-to-spec/SKILL.md`; CLI equivalent
+`node ../retro-game-assets/scripts/retro_asset.mjs image_to_spec` or
+`skills/image-to-spec/scripts/image_to_spec.mjs`) to get an editable spec with
+extracted palette and pixel grid, then refine it here before generating.
+
 Rules:
 
 - **One asset = one file.** Never bundle two assets into one file and never add
@@ -125,20 +133,22 @@ Rules:
   4-12 color keys per sprite, outline `K`; SFX `wave` in
   `square|triangle|saw|sine|noise`, `duration` 0.02-2.0, `volume` 0.1-0.6,
   positive frequencies; file is valid JSON. With the `retro-asset` plugin
-  installed, run `validate_asset` on the spec object.
+  installed, run `validate_asset` on the spec object; without the plugin use
+  `node ../retro-game-assets/scripts/retro_asset.mjs validate_asset`.
 
 ### 3. Generate the actual asset
 
-Follow `skills/retro-game-assets/SKILL.md`. Prefer the `retro-asset` OpenCode
-plugin tools (`generate_asset` with the spec file's contents as `spec`, or
-`generate_sprite` / `generate_sfx` for a single entry). Otherwise run the
-script baked into the `retro-game-assets` skill
-(`../retro-game-assets/scripts/generate_assets.mjs`, relative to this skill's
-base directory) once per new/updated asset spec file (one asset = one file =
-one run):
+Follow `skills/retro-game-assets/SKILL.md`. With the `retro-asset` OpenCode
+plugin, use `generate_asset` with the spec file's contents as `spec` (or
+`generate_sprite` / `generate_sfx` for a single entry). Without the plugin use
+the identical CLI baked into the `retro-game-assets` skill; either run the
+whole-spec shortcut once per new/updated asset spec file (one asset = one file
+= one run):
 
 ```bash
 node ../retro-game-assets/scripts/generate_assets.mjs specs/assets/<category>/<name>.json
+# same operation, plugin tool input shape:
+node ../retro-game-assets/scripts/retro_asset.mjs generate_asset <tool-input.json>
 ```
 
 - Sprites are written as `public/assets/{category}/<payload name>.png` (one PNG

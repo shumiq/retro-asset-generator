@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -21,6 +22,8 @@ import {
   generateSprite,
   resolveOutputDir,
 } from "../dist/lib/generator.js";
+import { decodePng as decodeImagePng, imageToAssetSpec } from "../dist/lib/image.js";
+import { loadBundledSkills } from "../dist/lib/skills.js";
 import { encodeSprite, parseHexRgba } from "../dist/lib/sprites.js";
 import {
   validateAssetSpec,
@@ -730,4 +733,452 @@ test("generateAsset uses spec.output_dir relative to baseDir and outputDir overr
   const overridden = generateAsset(spec, { baseDir: dir, outputDir: override });
   assert.equal(overridden.outputDir, override);
   assert.ok(fs.existsSync(path.join(override, "item_coin.png")));
+});
+
+// ---------------------------------------------------------------- image -> spec
+
+const TEST_CRC_TABLE = new Uint32Array(256);
+for (let n = 0; n < 256; n++) {
+  let c = n;
+  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  TEST_CRC_TABLE[n] = c >>> 0;
+}
+
+function testCrc32(buf) {
+  let c = 0xffffffff;
+  for (let i = 0; i < buf.length; i++) c = TEST_CRC_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function pngChunk(type, data) {
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(data.length, 0);
+  const typeBuf = Buffer.from(type, "ascii");
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(testCrc32(Buffer.concat([typeBuf, data])), 0);
+  return Buffer.concat([len, typeBuf, data, crc]);
+}
+
+// builds a minimal PNG from raw (unfiltered) scanlines with a chosen filter.
+function buildPng({ width, height, bitDepth = 8, colorType = 6, rawRows, plte, trns, filter = 0, interlace = 0 }) {
+  const channels = colorType === 6 ? 4 : colorType === 2 ? 3 : colorType === 4 ? 2 : 1;
+  const bpp = Math.max(1, Math.ceil((channels * bitDepth) / 8));
+  const filtered = [];
+  let prev = Buffer.alloc(rawRows[0].length);
+  for (const raw of rawRows) {
+    const out = Buffer.alloc(raw.length + 1);
+    out[0] = filter;
+    for (let i = 0; i < raw.length; i++) {
+      const a = i >= bpp ? raw[i - bpp] : 0;
+      const b = prev[i];
+      const c = i >= bpp ? prev[i - bpp] : 0;
+      let pred = 0;
+      if (filter === 1) pred = a;
+      else if (filter === 2) pred = b;
+      else if (filter === 3) pred = (a + b) >> 1;
+      else if (filter === 4) {
+        const p = a + b - c;
+        const pa = Math.abs(p - a);
+        const pb = Math.abs(p - b);
+        const pc = Math.abs(p - c);
+        pred = pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+      }
+      out[i + 1] = (raw[i] - pred) & 0xff;
+    }
+    filtered.push(out);
+    prev = raw;
+  }
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = bitDepth;
+  ihdr[9] = colorType;
+  ihdr[12] = interlace;
+  const chunks = [pngChunk("IHDR", ihdr)];
+  if (plte) chunks.push(pngChunk("PLTE", plte));
+  if (trns) chunks.push(pngChunk("tRNS", trns));
+  chunks.push(pngChunk("IDAT", zlib.deflateSync(Buffer.concat(filtered))));
+  chunks.push(pngChunk("IEND", Buffer.alloc(0)));
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), ...chunks]);
+}
+
+test("decodePng reads RGBA filters, indexed/grayscale types and rejects unsupported PNGs", () => {
+  const rawRows = [
+    Buffer.from([10, 20, 30, 255, 40, 50, 60, 128]),
+    Buffer.from([70, 80, 90, 255, 100, 110, 120, 0]),
+  ];
+  for (const filter of [0, 1, 2, 3, 4]) {
+    const img = decodeImagePng(buildPng({ width: 2, height: 2, colorType: 6, rawRows, filter }));
+    assert.equal(img.width, 2);
+    assert.equal(img.height, 2);
+    assert.deepEqual([...img.pixels], [...Buffer.concat(rawRows)]);
+  }
+
+  const rgb = decodeImagePng(
+    buildPng({
+      width: 2,
+      height: 1,
+      colorType: 2,
+      filter: 1,
+      rawRows: [Buffer.from([1, 2, 3, 4, 5, 6])],
+      trns: Buffer.from([0, 1, 0, 2, 0, 3]),
+    }),
+  );
+  assert.deepEqual([...rgb.pixels], [1, 2, 3, 0, 4, 5, 6, 255]);
+
+  const indexed = decodeImagePng(
+    buildPng({
+      width: 2,
+      height: 2,
+      colorType: 3,
+      bitDepth: 4,
+      filter: 1,
+      rawRows: [Buffer.from([0x01]), Buffer.from([0x23])],
+      plte: Buffer.from([255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255]),
+      trns: Buffer.from([255, 128]),
+    }),
+  );
+  assert.deepEqual(
+    [...indexed.pixels],
+    [255, 0, 0, 255, 0, 255, 0, 128, 0, 0, 255, 255, 255, 255, 255, 255],
+  );
+
+  const gray = decodeImagePng(
+    buildPng({ width: 2, height: 1, colorType: 0, bitDepth: 1, rawRows: [Buffer.from([0b10000000])] }),
+  );
+  assert.deepEqual([...gray.pixels], [255, 255, 255, 255, 0, 0, 0, 255]);
+
+  const grayAlpha = decodeImagePng(
+    buildPng({ width: 1, height: 1, colorType: 4, rawRows: [Buffer.from([77, 200])] }),
+  );
+  assert.deepEqual([...grayAlpha.pixels], [77, 77, 77, 200]);
+
+  assert.throws(() => decodeImagePng(Buffer.from("not a png")), /not a PNG/);
+  assert.throws(
+    () =>
+      decodeImagePng(
+        buildPng({ width: 1, height: 1, rawRows: [Buffer.from([1, 2, 3, 4])], interlace: 1 }),
+      ),
+    /Interlaced PNGs/,
+  );
+  assert.throws(
+    () =>
+      decodeImagePng(
+        buildPng({ width: 1, height: 1, colorType: 0, bitDepth: 16, rawRows: [Buffer.alloc(2)] }),
+      ),
+    /16-bit PNGs/,
+  );
+});
+
+test("imageToAssetSpec round-trips a generated sprite back to an identical PNG", (t) => {
+  const dir = makeTempDir(t);
+  const png = encodeSprite(SPRITE).buffer;
+  const file = path.join(dir, "item_coin.png");
+  fs.writeFileSync(file, png);
+  const spec = imageToAssetSpec({ imagePath: file, baseDir: dir });
+  assert.equal(spec.name, "item_coin");
+  assert.equal(spec.category, "items");
+  assert.equal(spec.grid, "4x4");
+  assert.equal(spec.output_dir, "public/assets/items");
+  assert.equal(spec.sprites.length, 1);
+  assert.equal(spec.sprites[0].name, "item_coin");
+  assert.equal(spec.sprites[0].scale, 2);
+  assert.deepEqual(spec.sprites[0].palette, SPRITE.palette);
+  assert.deepEqual(spec.sprites[0].grid, SPRITE.grid);
+  assert.equal(validateAssetSpec(spec).valid, true);
+  assert.deepEqual(generateSprite(spec.sprites[0], { outputDir: path.join(dir, "out") }).buffer, png);
+});
+
+test("imageToAssetSpec preserves custom colors, resamples grids and snaps project palette", (t) => {
+  const dir = makeTempDir(t);
+  const custom = {
+    name: "item_gem",
+    scale: 1,
+    palette: { ".": "#00000000", A: "#aa0000", B: "#00aa00", C: "#0000aa", D: "#aaaa00" },
+    grid: [".AAA", "ABAA", "CCCC", "CDCC"],
+  };
+  const src = encodeSprite(custom);
+  const file = path.join(dir, "item_gem.png");
+  fs.writeFileSync(file, src.buffer);
+
+  const spec = imageToAssetSpec({ imagePath: "item_gem.png", baseDir: dir });
+  assert.equal(spec.category, "items");
+  assert.equal(spec.grid, "4x4");
+  assert.equal(spec.sprites[0].scale, 1);
+  assert.equal(Object.keys(spec.sprites[0].palette).length, 5);
+  assert.deepEqual(
+    new Set(Object.values(spec.sprites[0].palette)),
+    new Set(["#00000000", "#aa0000", "#00aa00", "#0000aa", "#aaaa00"]),
+  );
+  assert.deepEqual(decodeImagePng(encodeSprite(spec.sprites[0]).buffer).pixels, decodeImagePng(src.buffer).pixels);
+
+  // resample 4x4 -> 2x2 by majority color (regions are dominated by A and C)
+  const resampled = imageToAssetSpec({ imagePath: file, grid: "2x2" });
+  const sprite = resampled.sprites[0];
+  assert.equal(resampled.grid, "2x2");
+  assert.equal(sprite.scale, 2);
+  assert.equal(sprite.palette[sprite.grid[0][0]], "#aa0000");
+  assert.equal(sprite.palette[sprite.grid[0][1]], "#aa0000");
+  assert.equal(sprite.palette[sprite.grid[1][0]], "#0000aa");
+  assert.equal(sprite.palette[sprite.grid[1][1]], "#0000aa");
+  assert.equal(validateAssetSpec(resampled).valid, true);
+
+  // project mode snaps colors to Sweetie 16 keys
+  const projected = imageToAssetSpec({ imagePath: file, palette: "project" });
+  const sweetieKeys = new Set([".", ...Object.keys(PALETTE).filter((k) => k !== ".")]);
+  assert.ok(Object.keys(projected.sprites[0].palette).every((k) => sweetieKeys.has(k)));
+  const count = Object.keys(projected.sprites[0].palette).length;
+  assert.ok(count >= 4 && count <= 12);
+  assert.equal(validateAssetSpec(projected).valid, true);
+});
+
+test("imageToAssetSpec quantizes to 12 keys, pads small palettes and infers names", (t) => {
+  const dir = makeTempDir(t);
+  const colors = Array.from({ length: 12 }, (_, i) => [i * 20 + 1, 100, 200, 255]);
+  const row = Buffer.concat([...colors.map((c) => Buffer.from(c)), Buffer.from([0, 0, 0, 0])]);
+  const file = path.join(dir, "item_many.png");
+  fs.writeFileSync(file, buildPng({ width: 13, height: 1, colorType: 6, rawRows: [row], filter: 2 }));
+
+  const spec = imageToAssetSpec({ imagePath: file });
+  const sprite = spec.sprites[0];
+  assert.equal(spec.name, "item_many");
+  assert.equal(spec.category, "items");
+  assert.equal(spec.grid, "13x1");
+  assert.equal(Object.keys(sprite.palette).length, 12);
+  assert.equal(sprite.palette["."], "#00000000");
+  assert.equal(sprite.grid[0].length, 13);
+  assert.ok(new Set(sprite.grid[0]).size <= 12);
+  assert.ok(sprite.grid[0].includes("."));
+  assert.equal(validateAssetSpec(spec).valid, true);
+
+  // all-transparent image detects scale=2 and pads palette to 4 keys
+  const blank = encodeSprite({
+    name: "item_blank",
+    palette: { ".": "#00000000", K: "#1a1c2c", Y: "#ffcd75", W: "#f4f4f4" },
+    grid: ["..", ".."],
+    scale: 1,
+  }).buffer;
+  fs.writeFileSync(file, blank);
+  const padded = imageToAssetSpec({ imagePath: file, name: "item_blank" });
+  assert.equal(padded.grid, "1x1");
+  assert.equal(padded.sprites[0].scale, 2);
+  assert.equal(Object.keys(padded.sprites[0].palette).length, 4);
+  assert.deepEqual(padded.sprites[0].grid, ["."]);
+  assert.equal(validateAssetSpec(padded).valid, true);
+});
+
+test("imageToAssetSpec reports invalid inputs and infers grid scale from ratio", (t) => {
+  const dir = makeTempDir(t);
+  const png = encodeSprite(SPRITE).buffer;
+  const file = path.join(dir, "item_coin.png");
+  fs.writeFileSync(file, png);
+  fs.writeFileSync(path.join(dir, "not_image.png"), "hello");
+  fs.writeFileSync(path.join(dir, "sprite.png"), png);
+
+  assert.throws(() => imageToAssetSpec({ imagePath: path.join(dir, "missing.png") }), /Unable to read image/);
+  assert.throws(() => imageToAssetSpec({ imagePath: "not_image.png", baseDir: dir }), /not a PNG/);
+  assert.throws(() => imageToAssetSpec({ imagePath: file, grid: "nope" }), /Invalid grid/);
+  assert.throws(() => imageToAssetSpec({ imagePath: file, scale: 3 }), /not divisible by scale 3/);
+  assert.throws(() => imageToAssetSpec({ imagePath: file, category: "audio-sfx" }), /Invalid category/);
+  assert.throws(() => imageToAssetSpec({ imagePath: file, name: "Bad-Name" }), /Invalid asset name/);
+  assert.throws(() => imageToAssetSpec({ imagePath: "sprite.png", baseDir: dir }), /Cannot infer category/);
+
+  const explicit = imageToAssetSpec({ imagePath: "sprite.png", baseDir: dir, name: "prop_test", category: "ui" });
+  assert.equal(explicit.category, "ui");
+  assert.equal(explicit.output_dir, "public/assets/ui");
+  assert.equal(explicit.name, "prop_test");
+
+  // 8x8 image (4x4 grid at scale 2) with explicit grid 4x4 keeps scale 2
+  const explicitGrid = imageToAssetSpec({ imagePath: file, grid: "4x4" });
+  assert.equal(explicitGrid.sprites[0].scale, 2);
+});
+
+test("image_to_spec sidecar script matches the lib output and writes --out", (t) => {
+  const dir = makeTempDir(t);
+  const png = encodeSprite(SPRITE).buffer;
+  const file = path.join(dir, "item_coin.png");
+  fs.writeFileSync(file, png);
+  const script = path.resolve("skills/image-to-spec/scripts/image_to_spec.mjs");
+  const expected = imageToAssetSpec({ imagePath: file });
+
+  const stdout = execFileSync(process.execPath, [script, file], { encoding: "utf8" });
+  assert.deepEqual(JSON.parse(stdout), expected);
+
+  const optionsStdout = execFileSync(
+    process.execPath,
+    [script, file, "--grid", "2x2", "--palette", "project", "--name", "item_coin"],
+    { encoding: "utf8" },
+  );
+  assert.deepEqual(
+    JSON.parse(optionsStdout),
+    imageToAssetSpec({ imagePath: file, grid: "2x2", palette: "project", name: "item_coin" }),
+  );
+
+  const outPath = path.join(dir, "nested", "spec.json");
+  execFileSync(process.execPath, [script, file, "--out", outPath], { encoding: "utf8", stdio: "pipe" });
+  assert.deepEqual(JSON.parse(fs.readFileSync(outPath, "utf8")), expected);
+
+  assert.throws(
+    () => execFileSync(process.execPath, [script, path.join(dir, "missing.png")], { encoding: "utf8", stdio: "pipe" }),
+    /Unable to read image|Command failed/,
+  );
+});
+
+test("bundled skill runtime matches dist/lib and all skills are discoverable", () => {
+  const runtimeDir = path.resolve("skills/retro-game-assets/scripts/lib");
+  const distDir = path.resolve("dist/lib");
+  const expected = fs
+    .readdirSync(distDir)
+    .filter((entry) => entry.endsWith(".js"))
+    .sort();
+  assert.deepEqual(fs.readdirSync(runtimeDir).sort(), expected);
+  for (const file of expected) {
+    assert.deepEqual(
+      fs.readFileSync(path.join(runtimeDir, file)),
+      fs.readFileSync(path.join(distDir, file)),
+      `${file} is stale; run npm run build`,
+    );
+  }
+
+  const skills = loadBundledSkills(path.resolve("skills"));
+  assert.deepEqual(
+    skills.map((skill) => skill.name),
+    ["create-game-asset", "image-to-spec", "retro-asset-spec", "retro-game-assets"],
+  );
+  for (const skill of skills) {
+    assert.equal(skill.id, skill.name);
+    assert.ok(skill.description.length > 20);
+    assert.ok(fs.existsSync(skill.path));
+    assert.ok(!skill.content.startsWith("---"));
+    assert.match(skill.content, /^# /);
+  }
+});
+
+test("retro_asset.mjs subcommands mirror all six plugin tools", (t) => {
+  const dir = makeTempDir(t);
+  const script = path.resolve("skills/retro-game-assets/scripts/retro_asset.mjs");
+  const run = (args, input) =>
+    JSON.parse(
+      execFileSync(process.execPath, [script, ...args], {
+        cwd: dir,
+        input: input === undefined ? "" : JSON.stringify(input),
+        encoding: "utf8",
+      }),
+    );
+
+  assert.deepEqual(run(["list_conventions"]), conventionsReference());
+
+  const spriteInput = {
+    name: SPRITE.name,
+    scale: SPRITE.scale,
+    palette: SPRITE.palette,
+    grid: SPRITE.grid,
+    outputDir: "out/sprite",
+  };
+  const spriteResult = run(["generate_sprite"], spriteInput);
+  assert.deepEqual(
+    spriteResult,
+    generateSprite(
+      { name: SPRITE.name, scale: SPRITE.scale, palette: SPRITE.palette, grid: SPRITE.grid },
+      { outputDir: "out/sprite", baseDir: dir },
+    ).record,
+  );
+  assert.deepEqual(fs.readFileSync(spriteResult.file), encodeSprite(SPRITE).buffer);
+
+  const sfxInput = {
+    name: SFX.name,
+    wave: SFX.wave,
+    freqStart: SFX.freq_start,
+    freqEnd: SFX.freq_end,
+    duration: SFX.duration,
+    volume: SFX.volume,
+    outputDir: "out/sfx",
+  };
+  const sfxResult = run(["generate_sfx"], sfxInput);
+  assert.deepEqual(sfxResult, generateSfx(SFX, { outputDir: "out/sfx", baseDir: dir }).record);
+  assert.deepEqual(fs.readFileSync(sfxResult.file), encodeSfx(SFX).buffer);
+
+  const assetPayload = {
+    output_dir: "out/asset",
+    sprites: [
+      { ...SPRITE, name: "item_a" },
+      { ...SPRITE, name: "item_b" },
+    ],
+    sfx: [{ ...SFX, name: "sfx_b" }],
+  };
+  const assetFile = path.join(dir, "asset-input.json");
+  fs.writeFileSync(assetFile, JSON.stringify({ spec: assetPayload }));
+  const assetResult = run(["generate_asset", assetFile]);
+  const expectedAsset = generateAsset(assetPayload, { baseDir: dir });
+  assert.deepEqual(assetResult, {
+    outputDir: expectedAsset.outputDir,
+    counts: { sprites: 2, sfx: 1 },
+    generated: expectedAsset.records,
+  });
+  for (const item of expectedAsset.items) {
+    assert.deepEqual(fs.readFileSync(item.record.file), item.buffer);
+  }
+
+  const spec = {
+    name: "item_coin",
+    category: "items",
+    priority: "mvp",
+    status: "spec",
+    grid: "4x4",
+    output_dir: "public/assets/items",
+    sprites: [{ ...SPRITE, name: "item_coin" }],
+  };
+  assert.deepEqual(run(["validate_asset"], { spec }), validateAssetSpec(spec));
+  assert.deepEqual(run(["validate_asset", JSON.stringify({ spec })]), validateAssetSpec(spec));
+
+  const imageFile = path.join(dir, "item_coin.png");
+  fs.writeFileSync(imageFile, encodeSprite(SPRITE).buffer);
+  assert.deepEqual(
+    run(["image_to_spec"], { imagePath: "item_coin.png" }),
+    imageToAssetSpec({ imagePath: "item_coin.png", baseDir: dir }),
+  );
+
+  assert.throws(
+    () =>
+      execFileSync(process.execPath, [script, "unknown_command"], {
+        cwd: dir,
+        input: "",
+        encoding: "utf8",
+        stdio: "pipe",
+      }),
+    /Command failed/,
+  );
+});
+
+test("generate_assets.mjs shares the runtime validation and default scale", (t) => {
+  const dir = makeTempDir(t);
+  const script = path.resolve("skills/retro-game-assets/scripts/generate_assets.mjs");
+  const spec = {
+    output_dir: "out",
+    sprites: [{ name: "item_coin", palette: SPRITE.palette, grid: SPRITE.grid }],
+  };
+  const stdout = execFileSync(process.execPath, [script], {
+    cwd: dir,
+    input: JSON.stringify(spec),
+    encoding: "utf8",
+  });
+  assert.match(stdout, /Generated sprite:/);
+  const expected = generateAsset(spec, { baseDir: dir });
+  assert.deepEqual(fs.readFileSync(expected.records[0].file), encodeSprite(spec.sprites[0]).buffer);
+
+  const bad = {
+    output_dir: "bad",
+    sprites: [{ name: "../evil", palette: SPRITE.palette, grid: SPRITE.grid }],
+  };
+  assert.throws(
+    () =>
+      execFileSync(process.execPath, [script], {
+        cwd: dir,
+        input: JSON.stringify(bad),
+        encoding: "utf8",
+        stdio: "pipe",
+      }),
+    /Command failed/,
+  );
+  assert.equal(fs.existsSync(path.join(dir, "bad")), false);
 });
